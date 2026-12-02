@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,12 @@ func newRealGitWorkflowEnv(t *testing.T, branch string) (*e2eEnv, string, []stri
 		"LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(env.home, ".gitconfig"),
 		"GIT_TERMINAL_PROMPT=0",
+	}
+	if runtime.GOOS == "windows" {
+		// The batch-to-Bash fixture strips braces from revision selectors such as
+		// @{push}. Real Git workflows must query git.exe directly on Windows.
+		path := filepath.Dir(git) + string(os.PathListSeparator) + env.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
+		extra = append(extra, "PATH="+path)
 	}
 	runRealGitWorkflow(t, env, git, extra, "init", "--initial-branch="+branch)
 	runRealGitWorkflow(t, env, git, extra, "config", "--global", "user.name", "Regression")
