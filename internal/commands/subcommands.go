@@ -350,7 +350,20 @@ func mergeChildTokens(primary, fallback *TreeNode) []string {
 	if len(fallbackTokens) == 0 {
 		return append([]string(nil), primaryTokens...)
 	}
-	return utils.MergeUniqueStrings(primaryTokens, fallbackTokens...)
+	// Both token lists are sorted and unique. Keep the primary list first, then
+	// append only missing fallback tokens without rebuilding a deduplication map.
+	children := make([]string, len(primaryTokens), len(primaryTokens)+len(fallbackTokens))
+	copy(children, primaryTokens)
+	primaryIndex := 0
+	for _, token := range fallbackTokens {
+		for primaryIndex < len(primaryTokens) && primaryTokens[primaryIndex] < token {
+			primaryIndex++
+		}
+		if token != "" && (primaryIndex == len(primaryTokens) || primaryTokens[primaryIndex] != token) {
+			children = append(children, token)
+		}
+	}
+	return children
 }
 
 func normalizeLongOptions(options []string) []string {
