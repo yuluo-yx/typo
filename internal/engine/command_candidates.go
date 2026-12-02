@@ -13,10 +13,10 @@ type commandRuneCandidate struct {
 }
 
 type commandCandidateIndex struct {
-	all       []commandRuneCandidate
-	byRuneLen map[int][]commandRuneCandidate
-	minLen    int
-	maxLen    int
+	all      []commandRuneCandidate
+	byLength []commandRuneCandidate // Stable length order; windows share this immutable backing array.
+	minLen   int
+	maxLen   int
 }
 
 const (
@@ -253,10 +253,7 @@ func commandRuneCandidatesFromStrings(commands []string) []commandRuneCandidate 
 }
 
 func newCommandCandidateIndex(candidates []commandRuneCandidate) commandCandidateIndex {
-	index := commandCandidateIndex{
-		all:       candidates,
-		byRuneLen: make(map[int][]commandRuneCandidate),
-	}
+	index := commandCandidateIndex{all: candidates, byLength: candidates}
 	if len(candidates) == 0 {
 		return index
 	}
@@ -265,15 +262,16 @@ func newCommandCandidateIndex(candidates []commandRuneCandidate) commandCandidat
 	index.maxLen = index.minLen
 	for _, candidate := range candidates {
 		runeLen := len(candidate.runes)
-		index.byRuneLen[runeLen] = append(index.byRuneLen[runeLen], candidate)
-		if runeLen < index.minLen {
-			index.minLen = runeLen
-		}
-		if runeLen > index.maxLen {
-			index.maxLen = runeLen
-		}
+		index.minLen = min(index.minLen, runeLen)
+		index.maxLen = max(index.maxLen, runeLen)
 	}
-
+	if index.minLen != index.maxLen {
+		// Preserve input order for full scans and equal-length candidates.
+		index.byLength = append([]commandRuneCandidate(nil), candidates...)
+		sort.SliceStable(index.byLength, func(i, j int) bool {
+			return len(index.byLength[i].runes) < len(index.byLength[j].runes)
+		})
+	}
 	return index
 }
 
@@ -299,11 +297,16 @@ func (index commandCandidateIndex) candidatesFor(cmd string, maxEditDistance int
 		return index.all
 	}
 
-	candidates := make([]commandRuneCandidate, 0)
-	for runeLen := minLen; runeLen <= maxLen; runeLen++ {
-		candidates = append(candidates, index.byRuneLen[runeLen]...)
+	start := sort.Search(len(index.byLength), func(i int) bool {
+		return len(index.byLength[i].runes) >= minLen
+	})
+	end := sort.Search(len(index.byLength), func(i int) bool {
+		return len(index.byLength[i].runes) > maxLen
+	})
+	if start >= end {
+		return nil
 	}
-	return candidates
+	return index.byLength[start:end:end]
 }
 
 func (e *Engine) filterDisabledCommands(commands []string) []string {
