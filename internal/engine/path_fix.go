@@ -162,37 +162,19 @@ func (e *Engine) pathFixCandidates(cmd string, limit int) []pathFixCandidate {
 
 // pathArgumentWords returns the static positional words selected by policy.
 func pathArgumentWords(line *shellCommandLine, policy pathArgPolicy) []pathWord {
-	positionals := make([]pathWord, 0, len(line.args)-line.commandIdx-1)
-	optionsDone := false
-	for i := line.commandIdx + 1; i < len(line.args); i++ {
-		value, quote, ok := staticPathWordValue(line.args[i])
-		if !ok {
-			// Dynamic words still occupy a positional slot.
-			positionals = append(positionals, pathWord{index: -1})
-			continue
-		}
-		if !optionsDone && quote == 0 {
-			if value == "--" {
-				optionsDone = true
-				continue
-			}
-			if strings.HasPrefix(value, "-") || strings.HasPrefix(value, "+") {
-				continue
-			}
-		}
-		positionals = append(positionals, pathWord{index: i, value: value, quote: quote})
-	}
-
+	positionals, targetDirectory := collectPathPositionals(line, policy)
 	switch policy {
 	case pathArgsFirst:
 		if len(positionals) > 1 {
 			positionals = positionals[:1]
 		}
 	case pathArgsAllButLast:
-		if len(positionals) < 2 {
-			return nil
+		if !targetDirectory {
+			if len(positionals) < 2 {
+				return nil
+			}
+			positionals = positionals[:len(positionals)-1]
 		}
-		positionals = positionals[:len(positionals)-1]
 	}
 
 	words := positionals[:0]
@@ -202,6 +184,86 @@ func pathArgumentWords(line *shellCommandLine, policy pathArgPolicy) []pathWord 
 		}
 	}
 	return words
+}
+
+// collectPathPositionals excludes option values while preserving dynamic argument slots.
+func collectPathPositionals(line *shellCommandLine, policy pathArgPolicy) ([]pathWord, bool) {
+	positionals := make([]pathWord, 0, len(line.args)-line.commandIdx-1)
+	optionsDone := false
+	targetDirectory := false
+	for i := line.commandIdx + 1; i < len(line.args); i++ {
+		value, quote, ok := staticPathWordValue(line.args[i])
+		if !ok {
+			// Dynamic words still occupy a positional slot.
+			positionals = append(positionals, pathWord{index: -1})
+			continue
+		}
+		if !optionsDone {
+			if value == "--" {
+				optionsDone = true
+				continue
+			}
+			if strings.HasPrefix(value, "-") && value != "-" {
+				if policy == pathArgsAllButLast {
+					consumesNext, target, known := copyMovePathOption(value)
+					if !known {
+						// An unknown option may consume a destination or another non-path value.
+						return nil, false
+					}
+					targetDirectory = targetDirectory || target
+					if consumesNext {
+						i++
+						if i >= len(line.args) {
+							return nil, false
+						}
+					}
+				}
+				continue
+			}
+			if strings.HasPrefix(value, "+") {
+				continue
+			}
+		}
+		positionals = append(positionals, pathWord{index: i, value: value, quote: quote})
+	}
+
+	return positionals, targetDirectory
+}
+
+// copyMovePathOption identifies option values before selecting source paths.
+// A target directory makes every positional argument a source; suffixes are never paths.
+func copyMovePathOption(arg string) (consumesNext, targetDirectory, known bool) {
+	if strings.HasPrefix(arg, "--") {
+		name, _, attached := strings.Cut(arg, "=")
+		switch name {
+		case "--target-directory":
+			return !attached, true, true
+		case "--suffix":
+			return !attached, false, true
+		case "--backup", "--context", "--preserve", "--reflink", "--sparse", "--update":
+			// These GNU options accept optional values only in the --option=value form.
+			return false, false, true
+		case "--archive", "--attributes-only", "--copy-contents", "--dereference",
+			"--force", "--interactive", "--link", "--no-clobber", "--no-dereference",
+			"--no-target-directory", "--one-file-system", "--parents", "--recursive",
+			"--remove-destination", "--strip-trailing-slashes", "--symbolic-link",
+			"--verbose", "--debug", "--exchange", "--no-copy":
+			return false, false, !attached
+		default:
+			return false, false, false
+		}
+	}
+	for i := 1; i < len(arg); i++ {
+		switch arg[i] {
+		case 't', 'S':
+			return i == len(arg)-1, arg[i] == 't', true
+		default:
+			if !strings.ContainsRune("abdfHiILlnpPRrsTuvxXZ", rune(arg[i])) {
+				return false, false, false
+			}
+		}
+	}
+	return false, false, true
 }
 
 // staticPathWordValue returns the literal value of a word made of one plain,

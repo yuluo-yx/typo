@@ -408,6 +408,67 @@ func TestE2EGitPullRepairsMissingUpstreamThenDivergence(t *testing.T) {
 	}
 }
 
+func TestE2EGitRejectedPushPreservesIntent(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		flag       string
+		pushConfig string
+		wantFix    bool
+	}{
+		{name: "tracked push", wantFix: true},
+		{name: "dry run", flag: "--dry-run"},
+		{name: "short dry run", flag: "-n"},
+		{name: "push default remote", pushConfig: "remote.pushDefault"},
+		{name: "branch push remote", pushConfig: "branch.main.pushRemote"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env, git, extra, _ := newDivergentGitWorkflowEnv(t, false)
+			if tt.pushConfig != "" {
+				// Pull from an up-to-date origin, but push to the divergent publish remote.
+				runRealGitWorkflow(t, env, git, extra, "remote", "rename", "origin", "publish")
+				origin := filepath.Join(env.tmpDir, "origin.git")
+				runRealGitWorkflow(t, env, git, extra, "init", "--bare", "--initial-branch=main", origin)
+				runRealGitWorkflow(t, env, git, extra, "remote", "add", "origin", origin)
+				runRealGitWorkflow(t, env, git, extra, "push", "--set-upstream", "origin", "main")
+				runRealGitWorkflow(t, env, git, extra, "config", tt.pushConfig, "publish")
+				runRealGitWorkflow(t, env, git, extra, "config", "push.default", "current")
+			}
+			args := []string{"push"}
+			command := "git push"
+			if tt.flag != "" {
+				args = append(args, tt.flag)
+				command += " " + tt.flag
+			}
+			failed := exec.Command(git, args...)
+			failed.Dir = env.root
+			failed.Env = env.commandEnv(extra...)
+			stderr, err := failed.CombinedOutput()
+			if err == nil || !strings.Contains(string(stderr), "[rejected]") {
+				t.Fatalf("expected a real rejected push: %v\n%s", err, stderr)
+			}
+			stderrFile := env.writeTempFile(t, "push.stderr", string(stderr))
+			head := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD")
+			result := env.runWithEnv(t, extra, "fix", "--no-history", "--exit-code", "1", "-s", stderrFile, command)
+			if tt.wantFix {
+				assertE2EStdoutEquals(t, result, "git pull --rebase && git push\n", "tracked push correction failed")
+			} else if result.code != 1 || result.stdout != "" {
+				t.Fatalf("must not suggest a mutating pull for %s: %+v", tt.name, result)
+			}
+			if after := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD"); after != head {
+				t.Fatalf("generating the suggestion modified HEAD: %s -> %s", head, after)
+			}
+			if tt.wantFix {
+				executeGitCorrection(t, env, extra, result)
+				local := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD")
+				remote := runRealGitWorkflow(t, env, git, extra, "rev-parse", "origin/main")
+				if local != remote || local == head {
+					t.Fatalf("corrected push did not publish the rebased branch: local=%s remote=%s before=%s", local, remote, head)
+				}
+			}
+		})
+	}
+}
+
 // executeGitCorrection runs exactly the command emitted by the CLI in an isolated repository.
 func executeGitCorrection(t *testing.T, env *e2eEnv, extra []string, result e2eResult) {
 	t.Helper()

@@ -39,6 +39,12 @@ func (p *GitParser) parsePushRejected(ctx itypes.ParserContext) itypes.ParserRes
 	if !ok || !strings.HasSuffix(upstream, "/"+branch) || !gitUpstreamTokenRegex.MatchString(upstream) {
 		return itypes.ParserResult{Fixed: false}
 	}
+	// Let Git resolve pushRemote, pushDefault and refspecs instead of assuming
+	// that an unqualified push uses the branch's fetch upstream.
+	pushTarget, ok := p.gitQuery(repositoryArgs, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}")
+	if !ok || pushTarget != upstream {
+		return itypes.ParserResult{Fixed: false}
+	}
 
 	start, _ := utils.ShellNodeRange(call.args[pushIndex], len(call.raw))
 	pull := "pull --rebase && "
@@ -65,7 +71,8 @@ func plainGitPush(command string) (*shellCall, int, []string, bool) {
 	}
 	for _, word := range call.args[pushIndex+1:] {
 		arg, static := staticShellWordValue(word)
-		if !static || !gitPushUpstreamArgAllowed(arg) {
+		// A preparatory pull would mutate the repository even when push is a dry run.
+		if !static || arg == "--dry-run" || arg == "-n" || !gitPushUpstreamArgAllowed(arg) {
 			return nil, 0, nil, false
 		}
 	}

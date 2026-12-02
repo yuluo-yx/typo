@@ -592,16 +592,16 @@ _typo_install_precmd_hook() {
 }
 
 _typo_install_debug_hook() {
-    local current_debug_trap
-
-    current_debug_trap=$(trap -p DEBUG)
+    # Without functrace, Bash hides the caller's DEBUG trap inside functions.
+    local current_debug_trap="${1:-}"
     if [[ "$current_debug_trap" == *"_typo_debug_trap"* ]]; then
         return
     fi
 
     _TYPO_PREV_DEBUG_TRAP=""
     if [[ "$current_debug_trap" =~ ^trap\ --\ \'(.*)\'\ DEBUG$ ]]; then
-        _TYPO_PREV_DEBUG_TRAP="${BASH_REMATCH[1]}"
+        # Decode the shell quoting emitted by trap -p without executing the body.
+        eval "_TYPO_PREV_DEBUG_TRAP='${BASH_REMATCH[1]}'"
     fi
 
     trap '_typo_debug_trap' DEBUG
@@ -617,7 +617,8 @@ _typo_install_exit_hook() {
 
     _TYPO_PREV_EXIT_TRAP=""
     if [[ "$current_exit_trap" =~ ^trap\ --\ \'(.*)\'\ EXIT$ ]]; then
-        _TYPO_PREV_EXIT_TRAP="${BASH_REMATCH[1]}"
+        # Decode the shell quoting emitted by trap -p without executing the body.
+        eval "_TYPO_PREV_EXIT_TRAP='${BASH_REMATCH[1]}'"
     fi
 
     trap '_typo_bash_exit_trap' EXIT
@@ -658,7 +659,7 @@ _typo_init_alias_context
 _typo_save_original_stderr
 _typo_cleanup_stale_caches
 _typo_install_precmd_hook
-_typo_install_debug_hook
+_typo_install_debug_hook "$(trap -p DEBUG)"
 _typo_install_exit_hook
 _typo_install_fix_binding
 

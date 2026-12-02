@@ -156,11 +156,19 @@ func TestGetChildren_NegativeCacheInvalidatedByExecutableChange(t *testing.T) {
 	writeRecordingTool(t, binDir, "pip", logFile, "exit 0\n")
 	t.Setenv("PATH", binDir)
 
-	NewToolTreeRegistry(cacheDir).GetChildren("pip", nil)
+	// This test checks cache invalidation, not the production probe deadline.
+	before := NewToolTreeRegistry(cacheDir)
+	before.helpTimeout = 5 * time.Second
+	before.GetChildren("pip", nil)
+	if calls := readInvocations(t, logFile); len(calls) != 1 {
+		t.Fatalf("expected the initial probe to run before replacing the tool, got %v", calls)
+	}
 
 	// Upgrading the tool changes its size, so the old negative entry must not apply.
 	writeRecordingTool(t, binDir, "pip", logFile, "printf 'Commands:\\n  install    Install packages.\\n'\n")
-	got := NewToolTreeRegistry(cacheDir).GetChildren("pip", nil)
+	after := NewToolTreeRegistry(cacheDir)
+	after.helpTimeout = 5 * time.Second
+	got := after.GetChildren("pip", nil)
 	if !hasString(got, "install") {
 		t.Fatalf("expected upgraded tool to be re-probed, got %v", got)
 	}

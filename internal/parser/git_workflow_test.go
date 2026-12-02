@@ -69,6 +69,7 @@ const (
 const (
 	gitQueryBranch   = "symbolic-ref --quiet --short HEAD"
 	gitQueryUpstream = "rev-parse --abbrev-ref --symbolic-full-name @{upstream}"
+	gitQueryPush     = "rev-parse --abbrev-ref --symbolic-full-name @{push}"
 	gitQueryName     = "config --get user.name"
 	gitQueryEmail    = "config --get user.email"
 	gitQueryRefs     = "for-each-ref --format=%(refname) refs/heads refs/remotes"
@@ -174,12 +175,12 @@ func TestGitParser_LocalizedBranchUpstreamUsesCurrentBranchResolver(t *testing.T
 }
 
 func TestGitParser_PushRejectedRebasesBeforePushing(t *testing.T) {
-	tracking := map[string]string{gitQueryBranch: "main", gitQueryUpstream: "origin/main"}
+	tracking := map[string]string{gitQueryBranch: "main", gitQueryUpstream: "origin/main", gitQueryPush: "origin/main"}
 	runGitWorkflowCases(t, []gitWorkflowCase{
 		{name: "en fetch first", cmd: "git push", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking, want: "git pull --rebase && git push"},
 		{name: "zh non-fast-forward", cmd: "git push", stderr: gitPushRejectedZH, exitCode: 1, responses: tracking, want: "git pull --rebase && git push"},
 		{name: "flags and selector", cmd: "git -C 'my repo' push -q", stderr: gitPushRejectedEN, exitCode: 1,
-			responses: map[string]string{"-C my repo " + gitQueryBranch: "main", "-C my repo " + gitQueryUpstream: "origin/main"},
+			responses: map[string]string{"-C my repo " + gitQueryBranch: "main", "-C my repo " + gitQueryUpstream: "origin/main", "-C my repo " + gitQueryPush: "origin/main"},
 			want:      "git -C 'my repo' pull --rebase && git -C 'my repo' push -q"},
 		{name: "git-push form", cmd: "git-push", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking, want: "git-pull --rebase && git-push"},
 		{name: "needs failure", cmd: "git push", stderr: gitPushRejectedEN, responses: tracking},
@@ -188,6 +189,12 @@ func TestGitParser_PushRejectedRebasesBeforePushing(t *testing.T) {
 		{name: "rejected ref is not checked out", cmd: "git push", stderr: gitPushRejectedEN, exitCode: 1, responses: map[string]string{gitQueryBranch: "feat", gitQueryUpstream: "origin/main"}},
 		{name: "explicit target", cmd: "git push origin main", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking},
 		{name: "force push", cmd: "git push --force-with-lease", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking},
+		{name: "dry run", cmd: "git push --dry-run", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking},
+		{name: "short dry run", cmd: "git push -n", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking},
+		{name: "different push remote", cmd: "git push", stderr: gitPushRejectedEN, exitCode: 1,
+			responses: map[string]string{gitQueryBranch: "main", gitQueryUpstream: "origin/main", gitQueryPush: "publish/main"}},
+		{name: "unknown push target", cmd: "git push", stderr: gitPushRejectedEN, exitCode: 1,
+			responses: map[string]string{gitQueryBranch: "main", gitQueryUpstream: "origin/main"}},
 		{name: "compound command", cmd: "git push", stderr: gitPushRejectedEN, exitCode: 1, responses: tracking, multiple: true},
 		{name: "multiple refs", cmd: "git push", stderr: gitPushRejectedEN + " ! [rejected]        dev -> dev (fetch first)\n", exitCode: 1, responses: tracking},
 		{name: "renamed ref", cmd: "git push", stderr: strings.Replace(gitPushRejectedEN, "main -> main", "main -> release", 1), exitCode: 1, responses: tracking},

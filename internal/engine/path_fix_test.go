@@ -66,6 +66,19 @@ func TestPathFixCorrectsMissingArguments(t *testing.T) {
 		{`cat 'its here/a.txt'`, `cat "it's here/a.txt"`},
 		{`cat "cost-dir/a.txt"`, `cat 'cost$dir/a.txt'`},
 		{"cp proj/READNE.md backup.md", "cp proj/README.md backup.md"},
+		{"cp -t proj/src proj/READNE.md", "cp -t proj/src proj/README.md"},
+		{"mv --target-directory=proj/src proj/READNE.md", "mv --target-directory=proj/src proj/README.md"},
+		{"cp -tproj/src proj/READNE.md", "cp -tproj/src proj/README.md"},
+		{"cp -vt proj/src proj/READNE.md", "cp -vt proj/src proj/README.md"},
+		{"cp proj/READNE.md -t proj/src", "cp proj/README.md -t proj/src"},
+		{`cp '-t' proj/src proj/READNE.md`, `cp '-t' proj/src proj/README.md`},
+		{"cp -t proj/src -- proj/READNE.md", "cp -t proj/src -- proj/README.md"},
+		{"cp -av proj/READNE.md backup.md", "cp -av proj/README.md backup.md"},
+		{"cp --recursive proj/READNE.md backup.md", "cp --recursive proj/README.md backup.md"},
+		{"cp --backup=numbered --suffix=.bak proj/READNE.md backup.md", "cp --backup=numbered --suffix=.bak proj/README.md backup.md"},
+		{"cp -S suffix -t proj/src proj/READNE.md", "cp -S suffix -t proj/src proj/README.md"},
+		{"cp -Stext proj/READNE.md backup.md", "cp -Stext proj/README.md backup.md"},
+		{"cp -t \"$TARGET\" proj/READNE.md", "cp -t \"$TARGET\" proj/README.md"},
 		{"head -n 5 proj/READNE.md", "head -n 5 proj/README.md"},
 		{"cat -- proj/READNE.md", "cat -- proj/README.md"},
 		{"sudo cat proj/READNE.md", "sudo cat proj/README.md"},
@@ -89,6 +102,16 @@ func TestPathFixLeavesUnsafeOrUnknownArgumentsAlone(t *testing.T) {
 	eng := newPathEngine()
 
 	for _, input := range []string{
+		"cp -t proj/scr proj/README.md", // target-directory must never be corrected
+		"mv --target-directory proj/scr proj/README.md",
+		`cp '-t' proj/scr proj/README.md`,               // quoting does not stop option parsing
+		"cp -S proj/READNE.md proj/README.md backup.md", // suffix is not a source path
+		"cp --suffix proj/READNE.md proj/README.md backup.md",
+		"cp --unknown-option proj/READNE.md backup.md",
+		"cp -Q proj/READNE.md backup.md",
+		"cp --recursive=yes proj/READNE.md backup.md",
+		"cp proj/READNE.md -t",            // missing option value
+		"cp -- -t proj/scr",               // final positional remains the destination
 		"cat ~/.zshrc",                    // already exists
 		"vim proj/READNE.md",              // editors may create files
 		"cat proj/fil.txt",                // ambiguous: file1.txt and file2.txt

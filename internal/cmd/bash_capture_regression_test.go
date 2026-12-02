@@ -100,6 +100,30 @@ _typo_bashexit
 	}
 }
 
+func TestBashExistingDebugTrapPreservesQuoting(t *testing.T) {
+	for _, shell := range bashRegressionShells(t) {
+		t.Run(shell, func(t *testing.T) {
+			output, code := runBashRegression(t, shell, `
+read -r -d '' body <<'TRAP_BODY'
+if [[ ${fire_hook:-0} == 1 ]]; then printf 'quoted:%s\n' "$(printf '%s' "it's intact")" > "$TMPDIR/hook.log"; fi
+TRAP_BODY
+trap "$body" DEBUG
+# Match the documented eval "$(typo init bash)" installation flow.
+eval "$(<"$1")"
+[[ "$_TYPO_PREV_DEBUG_TRAP" == "$body" ]] || { printf 'trap body: %q, expected: %q\n' "$_TYPO_PREV_DEBUG_TRAP" "$body"; exit 81; }
+[[ ! -e "$TMPDIR/hook.log" ]] || exit 82
+fire_hook=1
+:
+trap - DEBUG
+[[ "$(<"$TMPDIR/hook.log")" == "quoted:it's intact" ]] || exit 83
+`)
+			if code != 0 {
+				t.Fatalf("quoted DEBUG trap failed: code=%d output=%q", code, output)
+			}
+		})
+	}
+}
+
 func TestBashExistingHooksReceiveOriginalStatus(t *testing.T) {
 	for _, shell := range bashRegressionShells(t) {
 		for _, tt := range []struct {
@@ -131,6 +155,14 @@ source "$1"
 trap - DEBUG
 exit 0`,
 				want: "exit-status=0", code: 0,
+			},
+			{
+				name: "quoted exit trap",
+				script: `trap "printf 'exit-status=%s\\n' \"\$?\"" EXIT
+source "$1"
+trap - DEBUG
+exit 7`,
+				want: "exit-status=7", code: 7,
 			},
 			{
 				name: "errexit",
