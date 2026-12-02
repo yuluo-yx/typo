@@ -5,17 +5,17 @@ class Typo < Formula
   license "MIT"
 
   if OS.mac? && Hardware::CPU.arm?
-    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.0/typo-darwin-arm64", using: :nounzip
-    sha256 "007c26997acfa5a3c697e345f8cd8327399dcfdab938fbf384158288f74a7821"
+    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.1/typo-darwin-arm64", using: :nounzip
+    sha256 "c9ead8029f16e251e3cf32d3e6afeebdc3ff1f1ced7b3c61674c06e7bdd76740"
   elsif OS.mac?
-    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.0/typo-darwin-amd64", using: :nounzip
-    sha256 "c03e8fec44a7fe1a22526f8fdcecd30141e2c955c2afa46a9885e17ee7f31379"
+    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.1/typo-darwin-amd64", using: :nounzip
+    sha256 "ade80f5b1240d84fce972aeff1b5e9ed5d55545d36cb0cf1368fa96a54bcacaa"
   elsif OS.linux? && Hardware::CPU.arm?
-    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.0/typo-linux-arm64", using: :nounzip
-    sha256 "3a0d15d3c81dd417b4ead21f3f1c5878f75d0cf42c4892177a2d2be3f3f25d20"
+    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.1/typo-linux-arm64", using: :nounzip
+    sha256 "b29e7507d8a867b2da928d7a9fcc524fb46fca64ee8c62d87cdafc94187b4d67"
   elsif OS.linux?
-    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.0/typo-linux-amd64", using: :nounzip
-    sha256 "1c63ccd94f9a290330e4b716e6490fc4269cc5cd635ee18722965db03808c35a"
+    url "https://github.com/yuluo-yx/typo/releases/download/v1.10.1/typo-linux-amd64", using: :nounzip
+    sha256 "c88b06cae70deb83585743efc51e40b12474acdff7e6b8c645ce0deac122d7b0"
   end
 
   def install
