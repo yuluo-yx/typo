@@ -450,6 +450,9 @@ func TestE2EGitRejectedPushPreservesIntent(t *testing.T) {
 			head := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD")
 			result := env.runWithEnv(t, extra, "fix", "--no-history", "--exit-code", "1", "-s", stderrFile, command)
 			if tt.wantFix {
+				if result.code != 0 || result.stdout != "git pull --rebase && git push\n" {
+					logRejectedPushContext(t, env, git, extra, stderr)
+				}
 				assertE2EStdoutEquals(t, result, "git pull --rebase && git push\n", "tracked push correction failed")
 			} else if result.code != 1 || result.stdout != "" {
 				t.Fatalf("must not suggest a mutating pull for %s: %+v", tt.name, result)
@@ -466,6 +469,30 @@ func TestE2EGitRejectedPushPreservesIntent(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// logRejectedPushContext keeps platform-specific query failures visible in CI.
+func logRejectedPushContext(t *testing.T, env *e2eEnv, git string, extra []string, stderr []byte) {
+	t.Helper()
+	t.Logf("rejected push output: %q", stderr)
+	fixture := filepath.Join(env.binDir, "git")
+	if _, err := os.Stat(fixture + ".cmd"); err == nil {
+		fixture += ".cmd"
+	}
+	for _, executable := range []string{git, fixture} {
+		for _, args := range [][]string{
+			{"symbolic-ref", "--quiet", "--short", "HEAD"},
+			{"rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"},
+			{"rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}"},
+			{"config", "--get", "push.default"},
+		} {
+			query := exec.Command(executable, args...)
+			query.Dir = env.root
+			query.Env = env.commandEnv(extra...)
+			output, err := query.CombinedOutput()
+			t.Logf("query %q %q: output=%q error=%v", executable, args, output, err)
+		}
 	}
 }
 
