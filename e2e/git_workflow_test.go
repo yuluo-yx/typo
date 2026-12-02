@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,12 @@ func newRealGitWorkflowEnv(t *testing.T, branch string) (*e2eEnv, string, []stri
 		"LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(env.home, ".gitconfig"),
 		"GIT_TERMINAL_PROMPT=0",
+	}
+	if runtime.GOOS == "windows" {
+		// The batch-to-Bash fixture strips braces from revision selectors such as
+		// @{push}. Real Git workflows must query git.exe directly on Windows.
+		path := filepath.Dir(git) + string(os.PathListSeparator) + env.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
+		extra = append(extra, "PATH="+path)
 	}
 	runRealGitWorkflow(t, env, git, extra, "init", "--initial-branch="+branch)
 	runRealGitWorkflow(t, env, git, extra, "config", "--global", "user.name", "Regression")
@@ -405,6 +412,94 @@ func TestE2EGitPullRepairsMissingUpstreamThenDivergence(t *testing.T) {
 	}
 	if upstream := runRealGitWorkflow(t, env, git, extra, "rev-parse", "--abbrev-ref", "@{upstream}"); upstream != "origin/main" {
 		t.Fatalf("combined repair lost upstream tracking: %q", upstream)
+	}
+}
+
+func TestE2EGitRejectedPushPreservesIntent(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		flag       string
+		pushConfig string
+		wantFix    bool
+	}{
+		{name: "tracked push", wantFix: true},
+		{name: "dry run", flag: "--dry-run"},
+		{name: "short dry run", flag: "-n"},
+		{name: "push default remote", pushConfig: "remote.pushDefault"},
+		{name: "branch push remote", pushConfig: "branch.main.pushRemote"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env, git, extra, _ := newDivergentGitWorkflowEnv(t, false)
+			if tt.pushConfig != "" {
+				// Pull from an up-to-date origin, but push to the divergent publish remote.
+				runRealGitWorkflow(t, env, git, extra, "remote", "rename", "origin", "publish")
+				origin := filepath.Join(env.tmpDir, "origin.git")
+				runRealGitWorkflow(t, env, git, extra, "init", "--bare", "--initial-branch=main", origin)
+				runRealGitWorkflow(t, env, git, extra, "remote", "add", "origin", origin)
+				runRealGitWorkflow(t, env, git, extra, "push", "--set-upstream", "origin", "main")
+				runRealGitWorkflow(t, env, git, extra, "config", tt.pushConfig, "publish")
+				runRealGitWorkflow(t, env, git, extra, "config", "push.default", "current")
+			}
+			args := []string{"push"}
+			command := "git push"
+			if tt.flag != "" {
+				args = append(args, tt.flag)
+				command += " " + tt.flag
+			}
+			failed := exec.Command(git, args...)
+			failed.Dir = env.root
+			failed.Env = env.commandEnv(extra...)
+			stderr, err := failed.CombinedOutput()
+			if err == nil || !strings.Contains(string(stderr), "[rejected]") {
+				t.Fatalf("expected a real rejected push: %v\n%s", err, stderr)
+			}
+			stderrFile := env.writeTempFile(t, "push.stderr", string(stderr))
+			head := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD")
+			result := env.runWithEnv(t, extra, "fix", "--no-history", "--exit-code", "1", "-s", stderrFile, command)
+			if tt.wantFix {
+				if result.code != 0 || result.stdout != "git pull --rebase && git push\n" {
+					logRejectedPushContext(t, env, git, extra, stderr)
+				}
+				assertE2EStdoutEquals(t, result, "git pull --rebase && git push\n", "tracked push correction failed")
+			} else if result.code != 1 || result.stdout != "" {
+				t.Fatalf("must not suggest a mutating pull for %s: %+v", tt.name, result)
+			}
+			if after := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD"); after != head {
+				t.Fatalf("generating the suggestion modified HEAD: %s -> %s", head, after)
+			}
+			if tt.wantFix {
+				executeGitCorrection(t, env, extra, result)
+				local := runRealGitWorkflow(t, env, git, extra, "rev-parse", "HEAD")
+				remote := runRealGitWorkflow(t, env, git, extra, "rev-parse", "origin/main")
+				if local != remote || local == head {
+					t.Fatalf("corrected push did not publish the rebased branch: local=%s remote=%s before=%s", local, remote, head)
+				}
+			}
+		})
+	}
+}
+
+// logRejectedPushContext keeps platform-specific query failures visible in CI.
+func logRejectedPushContext(t *testing.T, env *e2eEnv, git string, extra []string, stderr []byte) {
+	t.Helper()
+	t.Logf("rejected push output: %q", stderr)
+	fixture := filepath.Join(env.binDir, "git")
+	if _, err := os.Stat(fixture + ".cmd"); err == nil {
+		fixture += ".cmd"
+	}
+	for _, executable := range []string{git, fixture} {
+		for _, args := range [][]string{
+			{"symbolic-ref", "--quiet", "--short", "HEAD"},
+			{"rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"},
+			{"rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{push}"},
+			{"config", "--get", "push.default"},
+		} {
+			query := exec.Command(executable, args...)
+			query.Dir = env.root
+			query.Env = env.commandEnv(extra...)
+			output, err := query.CombinedOutput()
+			t.Logf("query %q %q: output=%q error=%v", executable, args, output, err)
+		}
 	}
 }
 
